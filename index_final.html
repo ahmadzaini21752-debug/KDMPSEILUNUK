@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Koperasi - Dashboard Simpanan</title>
+  <meta name="description" content="Aplikasi mini koperasi: kelola simpanan anggota (pokok, wajib, sukarela), edit data, ganti nama & logo koperasi, ekspor ke Excel/PDF, backup & restore.">
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <!-- SheetJS for Excel export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- jsPDF + autotable for PDF export -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    :root{
+      --bg: #0b1726;
+      --card: #0f2235;
+      --muted: #90a3b3;
+      --primary: #1fb6ff;     /* biru */
+      --primary-2: #13ce66;   /* hijau */
+      --accent: #00d1b2;      /* hijau kebiruan */
+      --danger: #ef4444;
+      --warning: #f59e0b;
+      --ring: rgba(31,182,255,.35);
+      --radius: 16px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family: 'Inter', system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      color:#e6eef6;
+      background:
+        radial-gradient(1200px 600px at -10% -10%, rgba(31,182,255,.15), transparent 60%),
+        radial-gradient(800px 400px at 110% 0%, rgba(19,206,102,.12), transparent 50%),
+        linear-gradient(180deg, #08111b 0%, #0b1726 100%);
+    }
+    .container{max-width:1200px;margin:0 auto;padding:24px}
+    header.app{
+      position:sticky; top:0; z-index:50;
+      backdrop-filter: blur(10px);
+      background: rgba(12, 26, 42, .6);
+      border-bottom: 1px solid rgba(255,255,255,.08);
+    }
+    .toolbar{display:flex; align-items:center; gap:16px; padding:14px 24px}
+    .logo-wrap{display:flex; align-items:center; gap:12px}
+    .logo{
+      width:48px; height:48px; border-radius:50%;
+      background: linear-gradient(145deg, #1fb6ff, #13ce66);
+      display:grid; place-items:center;
+      overflow:hidden; border:2px solid rgba(255,255,255,.12);
+      cursor:pointer; position:relative;
+    }
+    .logo img{width:100%; height:100%; object-fit:cover}
+    .brand{
+      display:flex; flex-direction:column; line-height:1.1;
+    }
+    .brand .title{
+      font-weight:800; letter-spacing:.2px; font-size:1.2rem;
+    }
+    .brand .subtitle{font-size:.8rem; color:var(--muted)}
+    .actions{margin-left:auto; display:flex; gap:10px; flex-wrap:wrap}
+    .btn{
+      appearance:none; border:none; cursor:pointer;
+      padding:10px 14px; border-radius:12px; color:white;
+      background: linear-gradient(135deg, var(--primary), var(--primary-2));
+      font-weight:600; transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
+      box-shadow: 0 8px 20px rgba(31,182,255,.25);
+    }
+    .btn:hover{transform: translateY(-1px); filter:brightness(1.05)}
+    .btn.secondary{background:#17324d; box-shadow:none; color:#d5e3ef; border:1px solid rgba(255,255,255,.08)}
+    .btn.danger{background: linear-gradient(135deg, #f87171, #ef4444); box-shadow: 0 8px 20px rgba(239,68,68,.25)}
+    .btn.warning{background: linear-gradient(135deg, #fbbf24, #f59e0b); box-shadow: 0 8px 20px rgba(245,158,11,.25)}
+    .grid{display:grid; gap:20px; grid-template-columns: 1fr}
+    @media (min-width: 900px){ .grid{grid-template-columns: 1fr 1fr} }
+    .card{
+      background: rgba(20, 38, 58, .8);
+      border:1px solid rgba(255,255,255,.08);
+      border-radius: var(--radius);
+      padding:18px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    }
+    .card h2{margin:0 0 8px 0; font-size:1.15rem}
+    .muted{color:var(--muted)}
+
+    /* tabs */
+    .tabs{display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 18px}
+    .tab{
+      padding:10px 12px; border-radius:12px; cursor:pointer; font-weight:600; color:#cfe7ff;
+      background:#13283f; border:1px solid rgba(255,255,255,.06);
+    }
+    .tab.active{background: linear-gradient(135deg, rgba(31,182,255,.18), rgba(19,206,102,.18)); border-color: rgba(31,182,255,.35)}
+
+    /* form */
+    .form-grid{display:grid; grid-template-columns: repeat(2,1fr); gap:12px}
+    @media (min-width: 900px){ .form-grid{grid-template-columns: repeat(4,1fr)} }
+    .field{display:flex; flex-direction:column; gap:6px}
+    label{font-size:.85rem; color:#a9bfd2}
+    input[type="text"], input[type="number"]{
+      background:#0f2235; border:1px solid rgba(255,255,255,.08);
+      border-radius:12px; padding:10px 12px; color:#e6eef6; outline:none;
+      transition: box-shadow .15s ease, border-color .15s ease;
+    }
+    input:focus{box-shadow:0 0 0 4px var(--ring); border-color: var(--primary)}
+    table{width:100%; border-collapse:collapse; overflow:hidden; border-radius:12px; margin-top:10px}
+    th, td{padding:12px; text-align:left}
+    thead th{
+      background: linear-gradient(135deg, rgba(31,182,255,.15), rgba(19,206,102,.15));
+      color:#cfe7ff; border-bottom:1px solid rgba(255,255,255,.1)
+    }
+    tbody tr{border-bottom:1px solid rgba(255,255,255,.06); transition: background .15s ease, transform .1s ease}
+    tbody tr:hover{background: rgba(255,255,255,.03)}
+    .badge{display:inline-flex; padding:6px 10px; border-radius:999px; background:#0e2a40; border:1px solid rgba(255,255,255,.08); gap:8px; align-items:center}
+    .total-box{
+      display:flex; align-items:center; justify-content:space-between;
+      background: linear-gradient(135deg, rgba(31,182,255,.15), rgba(19,206,102,.15));
+      padding:14px 16px; border-radius:12px; border:1px solid rgba(255,255,255,.08); margin-top:12px
+    }
+    .money{font-weight:800; font-size:1.6rem}
+    .currency{white-space:nowrap}
+    .toolbar-sm{display:flex; gap:8px; flex-wrap:wrap; margin-top:10px}
+    .hidden{display:none !important}
+
+    /* modal */
+    .modal-backdrop{
+      position:fixed; inset:0; background:rgba(9,18,30,.6); backdrop-filter: blur(4px);
+      display:none; align-items:center; justify-content:center; z-index:1000;
+    }
+    .modal{
+      width:min(560px, 92vw);
+      background:#0f2235; border:1px solid rgba(255,255,255,.12);
+      border-radius:18px; padding:18px;
+      box-shadow: 0 20px 60px rgba(0,0,0,.45);
+      animation: zoomIn .12s ease;
+    }
+    @keyframes zoomIn{from{transform:scale(.95); opacity:0} to{transform:scale(1); opacity:1}}
+    .modal header{display:flex; align-items:center; justify-content:space-between; margin-bottom:10px}
+    .modal .close{cursor:pointer; color:#c8d8e6}
+    .modal .actions{margin-top:12px}
+
+    .pill{
+      border-radius:999px; padding:4px 10px; background:rgba(31,182,255,.18);
+      border:1px solid rgba(31,182,255,.35); color:#bfe8ff; font-weight:600; font-size:.8rem
+    }
+
+    .hint{font-size:.85rem; color:#9fb5c8}
+    .clickable{cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px}
+  </style>
+</head>
+<body>
+  <header class="app">
+    <div class="toolbar container">
+      <label class="logo" title="Klik untuk ganti logo">
+        <input id="logoInput" type="file" accept="image/*" style="position:absolute; inset:0; opacity:0; cursor:pointer"/>
+        <img id="logoImg" alt="Logo Koperasi" />
+      </label>
+      <div class="brand">
+        <span id="coopTitle" class="title clickable" title="Klik untuk ubah nama koperasi">KDMP PULAU MAMBULAU</span>
+        <span class="subtitle">Dashboard Simpanan Anggota</span>
+      </div>
+      <div class="actions">
+        <button class="btn secondary" id="exportExcel"><i class="fa-solid fa-file-excel"></i>&nbsp; Excel</button>
+        <button class="btn secondary" id="exportPDF"><i class="fa-solid fa-file-pdf"></i>&nbsp; PDF</button>
+        <button class="btn warning" id="backupBtn"><i class="fa-solid fa-cloud-arrow-down"></i>&nbsp; Backup</button>
+        <button class="btn secondary" id="restoreBtn"><i class="fa-solid fa-rotate-left"></i>&nbsp; Restore</button>
+        <input id="restoreInput" type="file" accept="application/json" class="hidden">
+        <button class="btn danger" id="resetBtn"><i class="fa-solid fa-trash"></i>&nbsp; Reset</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" style="margin-top:16px">
+    <div class="tabs">
+      <button class="tab active" data-tab="dashboard"><i class="fa-solid fa-gauge"></i>&nbsp; Dashboard</button>
+      <button class="tab" data-tab="data"><i class="fa-solid fa-table"></i>&nbsp; Data Simpanan</button>
+      <button class="tab" data-tab="about"><i class="fa-solid fa-circle-info"></i>&nbsp; Tentang</button>
+    </div>
+
+    <!-- DASHBOARD -->
+    <section id="tab-dashboard" class="grid">
+      <div class="card">
+        <h2>Ringkasan</h2>
+        <div class="muted">Ikhtisar singkat koperasi kamu</div>
+        <div class="total-box" style="margin-top:16px">
+          <div>
+            <div class="muted">Total Simpanan</div>
+            <div class="money" id="sumTotal">Rp 0</div>
+          </div>
+          <div class="badge"><i class="fa-solid fa-users"></i> <span id="sumMembers">0 anggota</span></div>
+        </div>
+        <div class="total-box">
+          <div><div class="muted">Pokok</div><div class="money" id="sumPokok">Rp 0</div></div>
+          <div><div class="muted">Wajib</div><div class="money" id="sumWajib">Rp 0</div></div>
+          <div><div class="muted">Sukarela</div><div class="money" id="sumSukarela">Rp 0</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Identitas Koperasi</h2>
+        <div class="muted" style="margin-bottom:10px">Klik judul atau logo di bagian atas untuk mengubah dan tersimpan otomatis (perangkat ini).</div>
+        <ul style="line-height:1.9; padding-left:18px; color:#cfe1f3">
+          <li><span class="pill">Nama Koperasi</span> &nbsp;<span id="coopTitleInline">KDMP PULAU MAMBULAU</span></li>
+          <li><span class="pill">Logo</span> &nbsp;<span class="hint">Maksimal ~1MB, disimpan di browser (localStorage).</span></li>
+          <li><span class="pill">Backup</span> &nbsp;Simpan data ke file JSON.</li>
+          <li><span class="pill">Restore</span> &nbsp;Pulihkan dari file JSON.</li>
+          <li><span class="pill">Export</span> &nbsp;Unduh Excel / PDF untuk laporan.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- DATA -->
+    <section id="tab-data" class="hidden">
+      <div class="card">
+        <h2>Tambah / Edit Anggota</h2>
+        <div class="form-grid">
+          <div class="field">
+            <label>Nama Anggota</label>
+            <input type="text" id="fName" placeholder="Masukkan nama anggota">
+          </div>
+          <div class="field">
+            <label>Simpanan Pokok</label>
+            <input type="number" id="fPokok" min="0" placeholder="0">
+          </div>
+          <div class="field">
+            <label>Simpanan Wajib</label>
+            <input type="number" id="fWajib" min="0" placeholder="0">
+          </div>
+          <div class="field">
+            <label>Simpanan Sukarela</label>
+            <input type="number" id="fSukarela" min="0" placeholder="0">
+          </div>
+        </div>
+        <div class="toolbar-sm">
+          <button class="btn" id="btnAdd"><i class="fa-solid fa-plus"></i>&nbsp; Tambah</button>
+          <button class="btn secondary hidden" id="btnSaveEdit"><i class="fa-solid fa-floppy-disk"></i>&nbsp; Simpan Perubahan</button>
+          <button class="btn secondary hidden" id="btnCancelEdit"><i class="fa-solid fa-xmark"></i>&nbsp; Batal</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Daftar Anggota</h2>
+        <div class="muted">Klik tombol <b>Edit</b> untuk memperbarui data</div>
+        <table id="membersTable">
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Nama</th>
+              <th>Pokok</th>
+              <th>Wajib</th>
+              <th>Sukarela</th>
+              <th>Total</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="membersBody"></tbody>
+        </table>
+        <div class="total-box">
+          <div><b>Total Keseluruhan</b></div>
+          <div class="money" id="grandTotal">Rp 0</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABOUT -->
+    <section id="tab-about" class="hidden">
+      <div class="card">
+        <h2>Tentang Aplikasi</h2>
+        <p class="muted">
+          Aplikasi mini koperasi (versi statis) — cocok untuk GitHub Pages. Data disimpan di <b>localStorage</b> sehingga tetap ada walau halaman direfresh di perangkat yang sama.
+        </p>
+        <ul style="line-height:1.9; padding-left:18px; color:#cfe1f3">
+          <li>Tambah / Edit / Hapus anggota</li>
+          <li>Ubah nama & logo koperasi</li>
+          <li>Export Excel (.xlsx) & PDF</li>
+          <li>Backup & Restore data (.json)</li>
+          <li>Reset data (perangkat ini)</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Edit Judul -->
+  <div id="modalTitle" class="modal-backdrop">
+    <div class="modal">
+      <header>
+        <h3>Ubah Nama Koperasi</h3>
+        <i class="fa-solid fa-xmark close" data-close="modalTitle"></i>
+      </header>
+      <div class="field">
+        <label>Nama Koperasi</label>
+        <input type="text" id="titleInput" placeholder="Masukkan nama koperasi">
+      </div>
+      <div class="actions">
+        <button class="btn" id="saveTitle">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---------- Utilities ----------
+    const $ = (q) => document.querySelector(q);
+    const $$ = (q) => document.querySelectorAll(q);
+    const fmt = (n) => new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:0}).format(n||0);
+
+    const STORAGE_KEYS = {
+      members: 'kdmp_members_v1',
+      coopTitle: 'kdmp_title_v1',
+      coopLogo: 'kdmp_logo_v1'
+    };
+
+    function loadMembers(){
+      try{
+        return JSON.parse(localStorage.getItem(STORAGE_KEYS.members)) || [];
+      }catch{ return [] }
+    }
+    function saveMembers(list){
+      localStorage.setItem(STORAGE_KEYS.members, JSON.stringify(list||[]));
+    }
+
+    function loadTitle(){
+      return localStorage.getItem(STORAGE_KEYS.coopTitle) || 'KDMP PULAU MAMBULAU';
+    }
+    function saveTitle(v){
+      localStorage.setItem(STORAGE_KEYS.coopTitle, v || '');
+    }
+    function loadLogo(){
+      return localStorage.getItem(STORAGE_KEYS.coopLogo) || '';
+    }
+    function saveLogo(dataUrl){
+      localStorage.setItem(STORAGE_KEYS.coopLogo, dataUrl || '');
+    }
+
+    // ---------- State ----------
+    let members = loadMembers();
+    let editIndex = -1;
+
+    // ---------- Tabs ----------
+    $$('.tab').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        $$('.tab').forEach(b=>b.classList.remove('active'));
+        btn.classList.add('active');
+        const id = btn.dataset.tab;
+        ['dashboard','data','about'].forEach(t=>{
+          const el = document.getElementById('tab-'+t);
+          if(t===id) el.classList.remove('hidden'); else el.classList.add('hidden');
+        });
+      });
+    });
+
+    // ---------- Render ----------
+    function renderMembers(){
+      const tbody = $('#membersBody');
+      tbody.innerHTML = '';
+      let totalAll = 0, sumP=0,sumW=0,sumS=0;
+      members.forEach((m,i)=>{
+        const total = (m.pokok|0)+(m.wajib|0)+(m.sukarela|0);
+        totalAll += total; sumP+=(m.pokok|0); sumW+=(m.wajib|0); sumS+=(m.sukarela|0);
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${i+1}</td>
+          <td>${m.name}</td>
+          <td class="currency">${fmt(m.pokok)}</td>
+          <td class="currency">${fmt(m.wajib)}</td>
+          <td class="currency">${fmt(m.sukarela)}</td>
+          <td class="currency"><b>${fmt(total)}</b></td>
+          <td>
+            <button class="btn secondary" data-edit="${i}"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
+            <button class="btn danger" data-del="${i}"><i class="fa-solid fa-trash"></i> Hapus</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+      $('#grandTotal').textContent = fmt(totalAll);
+      // Dashboard
+      $('#sumTotal').textContent = fmt(totalAll);
+      $('#sumMembers').textContent = members.length + ' anggota';
+      $('#sumPokok').textContent = fmt(sumP);
+      $('#sumWajib').textContent = fmt(sumW);
+      $('#sumSukarela').textContent = fmt(sumS);
+    }
+
+    // ---------- Add / Edit ----------
+    function clearForm(){
+      $('#fName').value='';
+      $('#fPokok').value='';
+      $('#fWajib').value='';
+      $('#fSukarela').value='';
+    }
+    function fillForm(m){
+      $('#fName').value=m.name;
+      $('#fPokok').value=m.pokok;
+      $('#fWajib').value=m.wajib;
+      $('#fSukarela').value=m.sukarela;
+    }
+
+    $('#btnAdd').addEventListener('click', ()=>{
+      const name = $('#fName').value.trim();
+      const pokok = parseInt($('#fPokok').value)||0;
+      const wajib = parseInt($('#fWajib').value)||0;
+      const sukarela = parseInt($('#fSukarela').value)||0;
+      if(!name){ alert('Nama anggota harus diisi'); return; }
+      members.push({name, pokok, wajib, sukarela});
+      saveMembers(members);
+      clearForm();
+      renderMembers();
+    });
+
+    $('#membersBody').addEventListener('click', (e)=>{
+      const del = e.target.closest('button[data-del]');
+      const edt = e.target.closest('button[data-edit]');
+      if(del){
+        const idx = parseInt(del.getAttribute('data-del'));
+        if(confirm('Hapus data anggota ini?')){
+          members.splice(idx,1);
+          saveMembers(members);
+          renderMembers();
+        }
+      }
+      if(edt){
+        editIndex = parseInt(edt.getAttribute('data-edit'));
+        fillForm(members[editIndex]);
+        $('#btnAdd').classList.add('hidden');
+        $('#btnSaveEdit').classList.remove('hidden');
+        $('#btnCancelEdit').classList.remove('hidden');
+        window.scrollTo({top:0, behavior:'smooth'});
+      }
+    });
+
+    $('#btnSaveEdit').addEventListener('click', ()=>{
+      if(editIndex<0) return;
+      const name = $('#fName').value.trim();
+      const pokok = parseInt($('#fPokok').value)||0;
+      const wajib = parseInt($('#fWajib').value)||0;
+      const sukarela = parseInt($('#fSukarela').value)||0;
+      if(!name){ alert('Nama anggota harus diisi'); return; }
+      members[editIndex] = {name, pokok, wajib, sukarela};
+      saveMembers(members);
+      clearForm();
+      editIndex=-1;
+      $('#btnAdd').classList.remove('hidden');
+      $('#btnSaveEdit').classList.add('hidden');
+      $('#btnCancelEdit').classList.add('hidden');
+      renderMembers();
+    });
+
+    $('#btnCancelEdit').addEventListener('click', ()=>{
+      clearForm(); editIndex=-1;
+      $('#btnAdd').classList.remove('hidden');
+      $('#btnSaveEdit').classList.add('hidden');
+      $('#btnCancelEdit').classList.add('hidden');
+    });
+
+    // ---------- Title & Logo ----------
+    function refreshTitleUI(){
+      const t = loadTitle();
+      $('#coopTitle').textContent = t;
+      $('#coopTitleInline').textContent = t;
+      document.title = t + ' - Dashboard Simpanan';
+    }
+    $('#coopTitle').addEventListener('click', ()=>{
+      $('#titleInput').value = loadTitle();
+      $('#modalTitle').style.display='flex';
+      $('#titleInput').focus();
+    });
+    $('[data-close="modalTitle"]').addEventListener('click', ()=> $('#modalTitle').style.display='none');
+    $('#saveTitle').addEventListener('click', ()=>{
+      const v = $('#titleInput').value.trim() || 'KOPERASI';
+      saveTitle(v); refreshTitleUI();
+      $('#modalTitle').style.display='none';
+    });
+
+    const logoData = loadLogo();
+    if(logoData){ $('#logoImg').src = logoData; }
+    $('#logoInput').addEventListener('change', (e)=>{
+      const f = e.target.files?.[0];
+      if(!f) return;
+      const reader = new FileReader();
+      reader.onload = (ev)=>{
+        const dataUrl = ev.target.result;
+        $('#logoImg').src = dataUrl;
+        try { saveLogo(dataUrl); } catch { alert('Logo terlalu besar, coba kompres.') }
+      };
+      reader.readAsDataURL(f);
+    });
+
+    // ---------- Export Excel ----------
+    $('#exportExcel').addEventListener('click', ()=>{
+      const data = members.map((m,i)=>({
+        No: i+1,
+        Nama: m.name,
+        'Simpanan Pokok': m.pokok,
+        'Simpanan Wajib': m.wajib,
+        'Simpanan Sukarela': m.sukarela,
+        Total: (m.pokok|0)+(m.wajib|0)+(m.sukarela|0)
+      }));
+      const ws = XLSX.utils.json_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'DataSimpanan');
+      const title = loadTitle().replace(/\s+/g,'_');
+      XLSX.writeFile(wb, `Simpanan_${title}.xlsx`);
+    });
+
+    // ---------- Export PDF ----------
+    $('#exportPDF').addEventListener('click', ()=>{
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF('p','pt','a4');
+      const title = loadTitle();
+      doc.setFontSize(14);
+      doc.text(`${title} - Data Simpanan Anggota`, 40, 40);
+      const body = members.map((m,i)=>[
+        i+1, m.name, fmt(m.pokok), fmt(m.wajib), fmt(m.sukarela), fmt((m.pokok|0)+(m.wajib|0)+(m.sukarela|0))
+      ]);
+      doc.autoTable({
+        startY: 60,
+        head:[['No','Nama','Pokok','Wajib','Sukarela','Total']],
+        body
+      });
+      const totalAll = members.reduce((a,m)=>a+((m.pokok|0)+(m.wajib|0)+(m.sukarela|0)),0);
+      doc.text(`Total keseluruhan: ${fmt(totalAll)}`, 40, doc.lastAutoTable.finalY + 24);
+      doc.save(`Simpanan_${title.replace(/\s+/g,'_')}.pdf`);
+    });
+
+    // ---------- Backup / Restore / Reset ----------
+    $('#backupBtn').addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify({members, title: loadTitle(), logo: loadLogo()}, null, 2)], {type:'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'backup_koperasi.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    $('#restoreBtn').addEventListener('click', ()=> $('#restoreInput').click());
+    $('#restoreInput').addEventListener('change', (e)=>{
+      const f = e.target.files?.[0];
+      if(!f) return;
+      const reader = new FileReader();
+      reader.onload = (ev)=>{
+        try{
+          const obj = JSON.parse(ev.target.result);
+          if(Array.isArray(obj.members)){ members = obj.members; saveMembers(members); }
+          if(typeof obj.title === 'string'){ saveTitle(obj.title); }
+          if(typeof obj.logo === 'string'){ try{ saveLogo(obj.logo); $('#logoImg').src=obj.logo; }catch{} }
+          refreshTitleUI();
+          renderMembers();
+          alert('Restore sukses!');
+        }catch(err){
+          alert('File tidak valid.');
+        }
+      };
+      reader.readAsText(f, 'utf-8');
+      e.target.value = '';
+    });
+
+    $('#resetBtn').addEventListener('click', ()=>{
+      if(!confirm('Ini akan menghapus semua data pada perangkat ini. Lanjutkan?')) return;
+      localStorage.removeItem(STORAGE_KEYS.members);
+      localStorage.removeItem(STORAGE_KEYS.coopTitle);
+      // localStorage.removeItem(STORAGE_KEYS.coopLogo); // jika ingin reset logo juga, buka baris ini
+      members = [];
+      refreshTitleUI();
+      renderMembers();
+      alert('Data sudah direset (perangkat ini).');
+    });
+
+    // ---------- Init ----------
+    (function init(){
+      // seed contoh jika kosong
+      if(members.length===0){
+        members = [
+          {name:'Ahmad Santoso', pokok:100000, wajib:50000, sukarela:200000},
+          {name:'Siti Rahayu', pokok:100000, wajib:50000, sukarela:150000},
+        ];
+        saveMembers(members);
+      }
+      const titleInit = loadTitle();
+      $('#coopTitle').textContent = titleInit;
+      $('#coopTitleInline').textContent = titleInit;
+      const logoInit = loadLogo();
+      if(logoInit) $('#logoImg').src = logoInit;
+      document.title = titleInit + ' - Dashboard Simpanan';
+      renderMembers();
+    })();
+  </script>
+</body>
+</html>
